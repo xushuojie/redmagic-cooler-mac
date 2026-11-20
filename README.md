@@ -2,6 +2,16 @@
 
 为红魔散热器 8 Pro 提供蓝牙直连和菜单栏冷端温度的独立 macOS 应用。[维护者 xushuojie](https://github.com/xushuojie)
 
+## 界面截图
+
+**控制面板**
+
+![红魔散热器 8 Pro 控制面板，显示冷端温度、风扇转速、功率和散热设置](docs/screenshots/control-panel.png)
+
+**菜单栏温度**
+
+![Mac 菜单栏直接显示冷端温度，点击可打开控制面板](docs/screenshots/menu-bar.png)
+
 ## 使用
 
 从 [GitHub Releases](https://github.com/xushuojie/redmagic-cooler-mac/releases) 下载 macOS ZIP。解压后打开「红魔散热器控制」，也可按下文在本机从源码构建。发布包使用临时签名，未经过 Apple 公证。
