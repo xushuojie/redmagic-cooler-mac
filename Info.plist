@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>红魔散热器控制</string>
+    <key>CFBundleName</key>
+    <string>红魔散热器控制</string>
+    <key>CFBundleExecutable</key>
+    <string>Cooler8Pro</string>
+    <key>CFBundleIdentifier</key>
+    <string>local.cooler8pro.controller</string>
+    <key>CFBundleIconFile</key>
+    <string>Cooler</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.2.1</string>
+    <key>CFBundleVersion</key>
+    <string>4</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>使用低功耗蓝牙查找和控制红魔散热器 8 Pro，并读取温度、转速和功率。</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>

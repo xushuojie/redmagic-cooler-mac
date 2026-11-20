@@ -1,0 +1,29 @@
+# 红魔散热器 8 Pro · macOS 控制台
+
+为红魔散热器 8 Pro 提供蓝牙直连和菜单栏冷端温度的独立 macOS 应用。[维护者 xushuojie](https://github.com/xushuojie)
+
+## 使用
+
+从 [GitHub Releases](https://github.com/xushuojie/redmagic-cooler-mac/releases) 下载 macOS ZIP。解压后打开「红魔散热器控制」，也可按下文在本机从源码构建。发布包使用临时签名，未经过 Apple 公证。
+
+首次搜索时，按 macOS 提示允许蓝牙访问。给散热器通电，断开手机「头玩」中的设备连接，然后在 Mac 应用中点「搜索散热器」和「连接 8 Pro」。
+
+连接只读取当前设置和设备遥测。应用可以开启或关闭散热，切换手动、自动温控和破坏神模式，调节九档制冷和 RGB 灯效。手动档位会跟随设备报告的供电上限。冷端温度、转速和功率来自散热器。
+
+Mac 菜单栏在温度计图标旁显示冷端温度。关闭控制面板后，应用会继续接收温度更新。点菜单栏温度，再点「打开控制面板」即可重新打开面板。暂未收到读数时显示 `— °C`。本版本首次成功连接后会记录设备，下次打开应用时自动连接同一台散热器。
+
+应用面向 `RM Magcooler 8pro`，需要 macOS 14 或更高版本。构建包含 Apple 芯片与 Intel 两种架构。
+
+## 构建
+
+安装 Xcode Command Line Tools，在本目录运行：
+
+```sh
+bash build.sh
+```
+
+构建使用 SwiftUI 和 CoreBluetooth。输出为本地临时签名的 `.app`。
+
+## 协议依据
+
+广播识别、九档映射及温控灯效来自工作区的「头玩」APK `V3.4.0.202610301050_975`，主要实现位于 `Jacket8ProManagerV2`、`Jacket8ProActivityV3` 和 8 Pro 灯效设置页面。连接与遥测也对照了已公开的同款设备通信记录。 [ColdFront 8 Pro 协议](https://github.com/wxmyyds/ColdFront/blob/main/docs/protocol-8pro.md) · [8 Pro macOS 蓝牙记录](https://github.com/Maheidem/redmagic-cooler-ble/blob/main/docs/protocol.md)
