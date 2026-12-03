@@ -32,10 +32,12 @@ enum CoolerChannel: String, CaseIterable {
 enum CoolingMode: String, CaseIterable {
     case manual = "手动调档"
     case automatic = "自动温控"
+    case cpu = "Mac CPU 温控"
     case boost = "破坏神模式"
 
     var icon: String {
         switch self {
+        case .cpu: "cpu"
         case .manual: "slider.horizontal.3"
         case .automatic: "thermometer.medium"
         case .boost: "bolt.fill"

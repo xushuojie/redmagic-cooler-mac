@@ -14,7 +14,10 @@ cp "$root/Resources/Cooler.icns" "$app/Contents/Resources/"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 
 for arch in arm64 x86_64; do
+    xcrun --sdk macosx clang -O2 -target "$arch-apple-macosx14.0" -isysroot "$sdk" -c \
+        "$root/Sources/CPUTemperature.c" -o "$staging/temperature-$arch.o"
     xcrun --sdk macosx swiftc -O -warnings-as-errors -target "$arch-apple-macosx14.0" -sdk "$sdk" \
+        -import-objc-header "$root/Sources/CPUTemperature.h" "$staging/temperature-$arch.o" -framework IOKit \
         "$root"/Sources/*.swift -o "$staging/Cooler8Pro-$arch"
 done
 xcrun lipo -create "$staging/Cooler8Pro-arm64" "$staging/Cooler8Pro-x86_64" \

@@ -58,7 +58,17 @@ private final class CoolerAppDelegate: NSObject, NSApplicationDelegate {
         temperatureUpdates = bluetooth.$snapshot.map(\.temperature).removeDuplicates().sink { [weak self] value in
             self?.updateTemperature(value)
         }
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
         bluetooth.reconnectAtLaunch()
+    }
+
+    @objc private func willSleep() { bluetooth.sleepCPU() }
+    @objc private func didWake() { bluetooth.wakeCPU() }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        bluetooth.handOffForQuit { sender.reply(toApplicationShouldTerminate: true) } ? .terminateLater : .terminateNow
     }
 
     private func updateTemperature(_ temperature: Int?) {
@@ -102,6 +112,8 @@ private struct CoolerDashboard: View {
     @State private var chosenColor = RGB.initialSelection
     @State private var confirmBoost = false
 
+    @State private var editingCurve = false
+
     private var state: CoolerSnapshot { bluetooth.snapshot }
     private var ready: Bool { bluetooth.phase == .ready }
 
@@ -128,6 +140,9 @@ private struct CoolerDashboard: View {
             .padding(22)
         }
         .background(windowColor)
+        .sheet(isPresented: $editingCurve) {
+            CPUCurveEditor(curve: bluetooth.curve, apply: bluetooth.saveCurve)
+        }
         .onChange(of: state.color) { _, value in
             if let value { chosenColor = value }
         }
@@ -265,8 +280,13 @@ private struct CoolerDashboard: View {
                 .accessibilityLabel("散热开关")
             }
             VStack(alignment: .leading, spacing: 8) {
-                fieldLabel("运行模式")
-                HStack(spacing: 7) {
+                HStack {
+                    fieldLabel("运行模式")
+                    Spacer()
+                    Button("编辑 CPU 温度曲线") { editingCurve = true }
+                        .font(.caption)
+                }
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
                     ForEach(CoolingMode.allCases, id: \.self) { mode in
                         Button {
                             if mode == .boost {
@@ -278,44 +298,64 @@ private struct CoolerDashboard: View {
                             Label(mode.rawValue, systemImage: mode.icon)
                                 .lineLimit(1)
                         }
-                        .buttonStyle(ControlButton(selected: state.mode == mode, fullWidth: true))
-                        .disabled(!bluetooth.canSelect(mode) || state.mode == mode)
+                        .buttonStyle(ControlButton(selected: bluetooth.selectedMode == mode, fullWidth: true))
+                        .disabled(!bluetooth.canSelect(mode) || bluetooth.selectedMode == mode)
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    fieldLabel("手动档位")
-                    Spacer()
-                    if let limit = state.fanLimit, state.boostLimited {
-                        Text("供电限制 · 最高 \(limit) 档")
-                            .font(.caption)
-                            .foregroundStyle(accent)
-                    } else if state.mode == .automatic || state.mode == .boost {
-                        Text("切到手动调档后可调整")
-                            .font(.caption)
-                            .foregroundStyle(secondaryText)
+            if bluetooth.cpuSelected {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text("Mac CPU  " + (bluetooth.cpuTemperature.map { String(format: "%.1f °C", $0) } ?? "— °C"))
+                            .monospacedDigit()
+
                     }
+                    Text(bluetooth.cpuStatus).foregroundStyle(secondaryText)
+                    HStack {
+                        Text("实际档位  " + (state.fanLevel.map(String.init) ?? "—"))
+                        if let target = bluetooth.cpuTarget { Text("目标  \(target) 档") }
+                        if let limit = state.fanLimit, limit < 9 { Text("供电最高 \(limit) 档") }
+                    }.font(.caption)
                 }
-                HStack(spacing: 6) {
-                    ForEach(1...CoolerProtocol.fanGears.count, id: \.self) { level in
-                        let manual = state.mode != .automatic && state.mode != .boost
-                        Button {
-                            bluetooth.setFan(level)
-                        } label: {
-                            Text("\(level)")
-                                .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                        }
-                        .accessibilityLabel("\(level) 档")
-                        .buttonStyle(ControlButton(selected: manual && state.fanLevel == level,
-                                                   fullWidth: true))
-                        .disabled(!bluetooth.canWrite(.fan) || !manual || level > (state.fanLimit ?? 9))
-                    }
-                }
+            } else {
+                manualControls
             }
         }
         .padding(17)
         .background(Panel())
+    }
+
+    private var manualControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                fieldLabel("手动档位")
+                Spacer()
+                if let limit = state.fanLimit, state.boostLimited {
+                    Text("供电限制 · 最高 \(limit) 档")
+                        .font(.caption)
+                        .foregroundStyle(accent)
+                } else if state.mode == .automatic || state.mode == .boost {
+                    Text("切到手动调档后可调整")
+                        .font(.caption)
+                        .foregroundStyle(secondaryText)
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(1...CoolerProtocol.fanGears.count, id: \.self) { level in
+                    let manual = state.mode != .automatic && state.mode != .boost
+                    Button {
+                        bluetooth.setFan(level)
+                    } label: {
+                        Text("\(level)")
+                            .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    }
+                    .accessibilityLabel("\(level) 档")
+                    .buttonStyle(ControlButton(selected: manual && state.fanLevel == level,
+                                               fullWidth: true))
+                    .disabled(!bluetooth.canWrite(.fan) || !manual || level > (state.fanLimit ?? 9))
+                }
+            }
+        }
     }
 
     private var lightingControls: some View {
