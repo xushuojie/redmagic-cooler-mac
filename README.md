@@ -4,9 +4,15 @@
 
 ## 界面截图
 
-**控制面板**
+**Mac CPU 温控**
 
-![红魔散热器 8 Pro 控制面板，显示冷端温度、风扇转速、功率和散热设置](docs/screenshots/control-panel.png)
+面板使用示例读数展示供电限档：CPU 温度为 82.4 °C 时，曲线目标为 7 档，设备受供电限制运行在 5 档。
+
+![Mac CPU 温控已选中，面板同时显示冷端温度、Mac CPU 温度、目标档位和实际档位](docs/screenshots/control-panel.png)
+
+**自定义温度曲线**
+
+![CPU 温度曲线编辑器，默认基础档位为 1 档，达到 50、65、78、88 °C 时分别使用 3、5、7、9 档](docs/screenshots/cpu-curve.png)
 
 **菜单栏温度**
 
