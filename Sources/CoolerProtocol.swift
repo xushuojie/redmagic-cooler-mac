@@ -111,15 +111,20 @@ enum CoolerProtocol {
     }
 }
 
+struct CoolerTelemetry: Equatable {
+    var temperature: Int?
+    var rpm: Int?
+    var watts: Int?
+    var fanRunning: Bool { (rpm ?? 0) > 0 }
+}
+
 struct CoolerSnapshot: Equatable {
     var cooling: Bool?
     var fanLevel: Int?
     var fanLimit: Int?
     var lighting: LightingMode?
     var color: RGB?
-    var temperature: Int?
-    var rpm: Int?
-    var watts: Int?
+    var telemetry = CoolerTelemetry()
     var boost: Bool?
     var automatic: Bool?
 
@@ -156,15 +161,15 @@ struct CoolerSnapshot: Equatable {
             lighting = mode
         case .temperature:
             let raw = first == 4 && data.count == 2 ? data[1] : first
-            temperature = Int(Int8(bitPattern: raw)) - 6
+            telemetry.temperature = Int(Int8(bitPattern: raw)) - 6
         case .status:
             return applyStatus(data)
         case .rpm, .legacyRPM:
             guard data.count >= 2 else { return false }
-            rpm = Int(first) << 8 | Int(data[1])
+            telemetry.rpm = Int(first) << 8 | Int(data[1])
         case .watts, .legacyWatts:
             guard first <= 50 else { return false }
-            watts = Int(first)
+            telemetry.watts = Int(first)
         case .boost, .automatic:
             guard first <= 1 else { return false }
             if channel == .boost {
@@ -183,16 +188,16 @@ struct CoolerSnapshot: Equatable {
             let channel: CoolerChannel = data[0] == 1 ? .power : data[0] == 2 ? .fan : .lighting
             return apply(Data(data.dropFirst()), from: channel)
         case 4:
-            temperature = Int(Int8(bitPattern: data[1])) - 6
+            telemetry.temperature = Int(Int8(bitPattern: data[1])) - 6
         case 7:
             guard Int(data[1]) < CoolerProtocol.fanGears.count else { return false }
             fanLimit = Int(data[1]) + 1
         case 8:
             guard data.count >= 3 else { return false }
-            rpm = Int(data[1]) << 8 | Int(data[2])
+            telemetry.rpm = Int(data[1]) << 8 | Int(data[2])
         case 9:
             guard data[1] <= 50 else { return false }
-            watts = Int(data[1])
+            telemetry.watts = Int(data[1])
         default:
             return false
         }

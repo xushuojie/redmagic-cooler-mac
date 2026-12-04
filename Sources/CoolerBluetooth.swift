@@ -1,6 +1,14 @@
+import Combine
 import CoreBluetooth
 import Foundation
 import OSLog
+
+// A pending read retains its session until the background I/O returns.
+private final class CPUTemperatureSession {
+    private let reader = coolerTemperatureReaderCreate()
+    func read() -> Double { coolerCPUTemperature(reader) }
+    deinit { coolerTemperatureReaderDestroy(reader) }
+}
 
 final class CoolerBluetooth: NSObject, ObservableObject {
     enum Phase {
@@ -39,7 +47,20 @@ final class CoolerBluetooth: NSObject, ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var adapter: CBManagerState = .unknown
     @Published private(set) var devices: [Device] = []
-    @Published private(set) var snapshot = CoolerSnapshot()
+    let telemetry = CurrentValueSubject<CoolerTelemetry, Never>(CoolerTelemetry())
+    private(set) var snapshot = CoolerSnapshot() {
+        willSet {
+            // The controls only use telemetry to distinguish a spinning fan from a stopped one.
+            var previousControls = snapshot
+            previousControls.telemetry = newValue.telemetry
+            if previousControls != newValue || snapshot.telemetry.fanRunning != newValue.telemetry.fanRunning {
+                objectWillChange.send()
+            }
+        }
+        didSet {
+            if oldValue.telemetry != snapshot.telemetry { telemetry.send(snapshot.telemetry) }
+        }
+    }
     @Published private(set) var message: String?
     @Published private(set) var isApplying = false
 
@@ -51,6 +72,7 @@ final class CoolerBluetooth: NSObject, ObservableObject {
     var selectedMode: CoolingMode? { cpuSelected ? .cpu : snapshot.mode }
 
     private var regulator = CPURegulator()
+    private var temperatureSession: CPUTemperatureSession?
     private var cpuTimer: Timer?
     private var generation = UUID()
     private var samplingSince: TimeInterval?
@@ -240,6 +262,7 @@ final class CoolerBluetooth: NSObject, ObservableObject {
     private func stopSampling() {
         cpuTimer?.invalidate()
         cpuTimer = nil
+        temperatureSession = nil
         clearSamples()
     }
 
@@ -264,18 +287,19 @@ final class CoolerBluetooth: NSObject, ObservableObject {
 
     private func startCPU() {
         stopSampling()
-        guard !suspended, !quitting else { return }
+        guard phase == .ready, cpuSelected, !suspended, !quitting else { return }
+        guard snapshot.cooling == true else {
+            updateCPUStatus("等待开启散热")
+            return
+        }
+        temperatureSession = CPUTemperatureSession()
         cpuStatus = "正在读取 CPU 温度"
         cpuTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.sampleCPU() }
         sampleCPU()
     }
 
     private func sampleCPU() {
-        guard cpuSelected, phase == .ready else { return }
-        guard snapshot.cooling == true else {
-            cpuStatus = "等待开启散热"
-            return
-        }
+        guard let session = temperatureSession else { return }
         if let samplingSince {
             if now - samplingSince >= 10 {
                 regulator.sample(nil, at: now)
@@ -287,21 +311,27 @@ final class CoolerBluetooth: NSObject, ObservableObject {
         samplingSince = now
         let token = generation
         DispatchQueue.global(qos: .utility).async {
-            let value = coolerCPUTemperature()
+            let value = session.read()
             DispatchQueue.main.async { [weak self] in
                 guard let self, token == self.generation else { return }
                 self.samplingSince = nil
                 self.regulator.sample(value, at: self.now)
-                self.cpuTemperature = self.regulator.temperature
+                let displayed = self.regulator.temperature.map { ($0 * 10).rounded() / 10 }
+                if self.cpuTemperature != displayed { self.cpuTemperature = displayed }
                 self.evaluateCPU()
             }
         }
     }
 
+    private func updateCPUStatus(_ value: String) {
+        if cpuStatus != value { cpuStatus = value }
+    }
+
     private func evaluateCPU() {
         guard cpuSelected, phase == .ready, snapshot.cooling == true,
               !suspended, !quitting else { return }
-        cpuTarget = regulator.target(curve, at: now)
+        let target = regulator.target(curve, at: now)
+        if cpuTarget != target { cpuTarget = target }
         guard !isApplying, inFlight == nil, now >= retryAfter else { return }
         if let confirmedMode, let actual = snapshot.mode, actual != confirmedMode {
             leaveCPU()
@@ -311,7 +341,7 @@ final class CoolerBluetooth: NSObject, ObservableObject {
         if regulator.needsFallback { desired = .automatic }
         else if cpuTarget != nil { desired = .manual }
         else {
-            cpuStatus = confirmedMode == .automatic ? "设备自动温控中 · 等待 CPU 温度" : "等待有效 CPU 温度"
+            updateCPUStatus(confirmedMode == .automatic ? "设备自动温控中 · 等待 CPU 温度" : "等待有效 CPU 温度")
             return
         }
 
@@ -324,9 +354,9 @@ final class CoolerBluetooth: NSObject, ObservableObject {
         }
         confirmedMode = desired
         if desired == .automatic {
-            cpuStatus = "设备自动温控中 · 等待 CPU 温度"
+            updateCPUStatus("设备自动温控中 · 等待 CPU 温度")
         } else if let cpuTarget {
-            cpuStatus = "按 CPU 温度调档"
+            updateCPUStatus("按 CPU 温度调档")
             let level = min(cpuTarget, snapshot.fanLimit ?? 9)
             if snapshot.fanLevel != level {
                 cpuWriting = true
@@ -380,7 +410,7 @@ final class CoolerBluetooth: NSObject, ObservableObject {
         guard inFlight == nil, let peripheral, phase == .loading || phase == .ready else { return }
         guard !pending.isEmpty else {
             let finished = isApplying
-            isApplying = false
+            if finished { isApplying = false }
             cpuWriting = false
             if let requestedMode {
                 self.requestedMode = nil
@@ -572,10 +602,7 @@ final class CoolerBluetooth: NSObject, ObservableObject {
         if next != snapshot {
             let powerChanged = snapshot.cooling != next.cooling
             snapshot = next
-            if powerChanged && cpuSelected {
-                clearSamples()
-                cpuStatus = next.cooling == true ? "正在读取 CPU 温度" : "等待开启散热"
-            }
+            if powerChanged && cpuSelected && phase == .ready { startCPU() }
         }
         guard asNotification else { return }
         if channel == .rpm || channel == .legacyRPM || (channel == .status && data.first == 8) {

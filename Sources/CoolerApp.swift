@@ -55,7 +55,7 @@ private final class CoolerAppDelegate: NSObject, NSApplicationDelegate {
         quit.target = NSApp
         item.menu = menu
 
-        temperatureUpdates = bluetooth.$snapshot.map(\.temperature).removeDuplicates().sink { [weak self] value in
+        temperatureUpdates = bluetooth.telemetry.map(\.temperature).removeDuplicates().sink { [weak self] value in
             self?.updateTemperature(value)
         }
         let workspace = NSWorkspace.shared.notificationCenter
@@ -123,7 +123,7 @@ private struct CoolerDashboard: View {
                 devicePanel
                     .frame(width: 248)
                 VStack(spacing: 14) {
-                    telemetry
+                    TelemetryRow(source: bluetooth.telemetry)
                     coolingControls
                     lightingControls
                     if let message = bluetooth.message, ready {
@@ -170,7 +170,7 @@ private struct CoolerDashboard: View {
                 .font(.system(size: 52, weight: .semibold, design: .default))
                 .tracking(-3)
                 .padding(.top, -4)
-            CoolerDrawing(active: (state.rpm ?? 0) > 0, color: state.color?.swiftUIColor ?? accent)
+            CoolerDrawing(active: state.telemetry.fanRunning, color: state.color?.swiftUIColor ?? accent)
                 .frame(maxWidth: .infinity)
                 .frame(height: 225)
                 .accessibilityHidden(true)
@@ -250,14 +250,6 @@ private struct CoolerDashboard: View {
                     .disabled(bluetooth.adapterMessage != nil)
                 }
             }
-        }
-    }
-
-    private var telemetry: some View {
-        HStack(spacing: 12) {
-            Metric(title: "冷端温度", value: state.temperature, unit: "°C", icon: "thermometer.medium", color: accent)
-            Metric(title: "风扇转速", value: state.rpm, unit: "RPM", icon: "fan", color: Color(red: 0.58, green: 0.78, blue: 0.96))
-            Metric(title: "设备功率", value: state.watts, unit: "W", icon: "bolt", color: Color(red: 0.94, green: 0.76, blue: 0.48))
         }
     }
 
@@ -429,6 +421,20 @@ private struct Panel: View {
             .overlay {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(lineColor)
             }
+    }
+}
+
+private struct TelemetryRow: View {
+    let source: CurrentValueSubject<CoolerTelemetry, Never>
+    @State private var state = CoolerTelemetry()
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Metric(title: "冷端温度", value: state.temperature, unit: "°C", icon: "thermometer.medium", color: accent)
+            Metric(title: "风扇转速", value: state.rpm, unit: "RPM", icon: "fan", color: Color(red: 0.58, green: 0.78, blue: 0.96))
+            Metric(title: "设备功率", value: state.watts, unit: "W", icon: "bolt", color: Color(red: 0.94, green: 0.76, blue: 0.48))
+        }
+        .onReceive(source) { state = $0 }
     }
 }
 

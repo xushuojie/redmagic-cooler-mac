@@ -2,6 +2,8 @@
 #include <IOKit/IOKitLib.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #include <sys/sysctl.h>
 
@@ -24,13 +26,8 @@ static bool callSMC(io_connect_t connection, SMCRequest *input, SMCRequest *outp
         == KERN_SUCCESS && size == sizeof(*output) && output->result == 0;
 }
 
-static double readKey(io_connect_t connection, const char *key) {
-    uint32_t code = 0;
-    for (int i = 0; i < 4; i++) code = (code << 8) | (uint8_t)key[i];
-    SMCRequest input = {.key = code, .command = 9}, output = {0};
-    if (!callSMC(connection, &input, &output)) return NAN;
-    input.info = output.info;
-    input.command = 5;
+static double readKey(io_connect_t connection, SMCRequest input) {
+    SMCRequest output = {0};
     if (!callSMC(connection, &input, &output)) return NAN;
     if (input.info.type == 'flt ' && input.info.size == 4) {
         float value;
@@ -58,22 +55,76 @@ static const char *cpuKeys(void) {
     return "";
 }
 
-double coolerCPUTemperature(void) {
+// Cache key identifiers and their wire formats only. All temperatures are read live.
+struct CoolerTemperatureReader {
+    io_connect_t connection;
+    SMCRequest sensors[32];
+    size_t sensorCount;
+    time_t nextDiscovery;
+};
+
+CoolerTemperatureReader *coolerTemperatureReaderCreate(void) {
+    return calloc(1, sizeof(CoolerTemperatureReader));
+}
+
+static void closeConnection(CoolerTemperatureReader *reader) {
+    if (reader->connection) IOServiceClose(reader->connection);
+    reader->connection = IO_OBJECT_NULL;
+    reader->sensorCount = 0;
+    reader->nextDiscovery = 0;
+}
+
+void coolerTemperatureReaderDestroy(CoolerTemperatureReader *reader) {
+    if (!reader) return;
+    closeConnection(reader);
+    free(reader);
+}
+
+static bool discoverSensors(CoolerTemperatureReader *reader) {
+    bool complete = true;
     const char *keys = cpuKeys();
-    if (!*keys) return NAN;
-    io_service_t smc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
-    if (!smc) return NAN;
-    io_connect_t connection = 0;
-    kern_return_t result = IOServiceOpen(smc, mach_task_self(), 0, &connection);
-    IOObjectRelease(smc);
-    if (result != KERN_SUCCESS) return NAN;
-    double highest = NAN;
-    while (*keys) {
-        double value = readKey(connection, keys);
-        if (value > 0 && value <= 125) highest = fmax(highest, value);
+    reader->sensorCount = 0;
+    while (*keys && reader->sensorCount < sizeof(reader->sensors) / sizeof(reader->sensors[0])) {
+        uint32_t code = 0;
+        for (int i = 0; i < 4; i++) code = (code << 8) | (uint8_t)keys[i];
+        SMCRequest input = {.key = code, .command = 9}, output = {0};
+        if (callSMC(reader->connection, &input, &output)) {
+            input.info = output.info;
+            input.command = 5;
+            reader->sensors[reader->sensorCount++] = input;
+        } else if (output.result != 0x84) {
+            // Only a missing key is safe to skip until the next discovery pass.
+            complete = false;
+        }
         keys += 4;
         if (*keys) keys++;
     }
-    IOServiceClose(connection);
+    return complete;
+}
+
+static io_connect_t openConnection(void) {
+    io_service_t smc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
+    if (!smc) return IO_OBJECT_NULL;
+    io_connect_t connection = IO_OBJECT_NULL;
+    kern_return_t result = IOServiceOpen(smc, mach_task_self(), 0, &connection);
+    IOObjectRelease(smc);
+    return result == KERN_SUCCESS ? connection : IO_OBJECT_NULL;
+}
+
+double coolerCPUTemperature(CoolerTemperatureReader *reader) {
+    if (!reader) return NAN;
+    if (!reader->connection) reader->connection = openConnection();
+    if (!reader->connection) return NAN;
+
+    time_t now = (time_t)(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1000000000);
+    if (reader->sensorCount == 0 || now >= reader->nextDiscovery) {
+        reader->nextDiscovery = discoverSensors(reader) ? now + 60 : 0;
+    }
+    double highest = NAN;
+    for (size_t i = 0; i < reader->sensorCount; i++) {
+        double value = readKey(reader->connection, reader->sensors[i]);
+        if (value > 0 && value <= 125) highest = fmax(highest, value);
+    }
+    if (!isfinite(highest)) closeConnection(reader);
     return highest;
 }
